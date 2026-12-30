@@ -1,0 +1,14 @@
+{
+  "domain": "network_docs",
+  "name": "Network Docs",
+  "codeowners": ["@behrensmarius"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/behrensmarius/network-docs-card",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/behrensmarius/network-docs-card/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.2.0"
+}

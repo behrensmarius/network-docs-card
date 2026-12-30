@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Network Docs",
+        "description": "Afterwards \"Netzwerk\" appears in the sidebar. Add your devices, networks and connections there."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Network Docs is already set up."
+    }
+  }
+}

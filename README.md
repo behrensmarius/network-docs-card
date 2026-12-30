@@ -1,29 +1,27 @@
-# Network Docs Card
+# Network Docs
 
-Dashboard-Karte für Home Assistant, die dein Heimnetz dokumentiert: Geräte nach VLAN, Verbindungen als Baum und Links zu allen Weboberflächen. Mit Suche und optionalem Online-Status.
+Integration für Home Assistant, mit der du dein Heimnetz grafisch dokumentierst. Alles wird in der Oberfläche gepflegt, YAML ist nicht nötig.
 
-Alle Netzdaten stehen nur in deiner Dashboard-Konfiguration. Dieses Repository enthält ausschließlich Beispieldaten.
+- **Karte:** Welches Gerät hängt an welchem Port. Umstecken per Ziehen, mit Rückgängig.
+- **Geräte:** Liste nach Netz und IP, mit DHCP oder fester Adresse, MAC und Notiz.
+- **Dienste:** Kacheln mit Links zu allen Weboberflächen.
+- **Online-Status:** Home Assistant prüft alle Geräte einmal pro Minute (Ping, sonst die Webadresse). Alternativ zählt der Zustand einer Entität.
+- **Hilfen:** Freie IP vorschlagen, doppelte IPs verhindern, Netz anhand der IP erkennen.
+- **Sichern und Importieren** als Datei (JSON, Import auch als YAML).
+
+Die Seite sehen nur Administratoren. Deine Daten bleiben in Home Assistant und sind in dessen Backups enthalten.
 
 ## Installation über HACS
 
-1. HACS → Menü (drei Punkte) → **Benutzerdefinierte Repositories**
-2. URL dieses Repositorys eintragen, Kategorie **Dashboard**
-3. **Network Docs Card** herunterladen und den Browser neu laden
-4. Im Dashboard **Karte hinzufügen → Manuell** und die Konfiguration einfügen
+1. HACS → Menü mit den drei Punkten → **Benutzerdefinierte Repositories**
+2. Adresse dieses Repositorys eintragen, Typ **Integration**
+3. **Network Docs** herunterladen und Home Assistant neu starten
+4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Network Docs**
 
-## Konfiguration
+Danach steht **Netzwerk** in der Seitenleiste.
 
-Ein vollständiges Beispiel steht in [examples/network-docs.yaml](examples/network-docs.yaml).
+## Gut zu wissen
 
-| Option | Bedeutung |
-|---|---|
-| `title` | Überschrift |
-| `default_tab` | `devices`, `topology` oder `services` |
-| `networks` | Liste mit `id`, `name`, `vlan`, `subnet`, `color`, `note` |
-| `devices` | Liste der Geräte (Pflicht) |
-
-Felder je Gerät: `name` (Pflicht), `id`, `ip`, `mac`, `network`, `url`, `note`, `type`, `uplink` (die `id` des Geräts, an dem es hängt), `port` (Port am Uplink), `link` (z. B. `10G` oder `WLAN`), `entity`.
-
-`entity` steuert den Statuspunkt, z. B. mit einem `binary_sensor` der Ping-Integration oder einem `device_tracker`. Ohne `entity` bleibt der Punkt leer.
-
-Trage keine Passwörter ein: Die Konfiguration kann jeder lesen, der das Dashboard sieht.
+- Wer die Integration löscht, löscht auch die Dokumentation. Vorher über das Menü **Als Datei sichern**.
+- „Freie IP“ kennt nur eingetragene Geräte, nicht den DHCP-Bereich deines Routers.
+- Trage keine Passwörter in Notizen ein.
