@@ -13,6 +13,10 @@ Die Seite sehen nur Administratoren. Deine Daten bleiben in Home Assistant und s
 
 ## Installation über HACS
 
+[![Network Docs in HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=behrensmarius&repository=network-docs-card&category=integration)
+
+Der Button öffnet dieses Repository direkt in HACS in deinem Home Assistant. Dann geht es mit Schritt 3 weiter. Ohne Button:
+
 1. HACS → Menü mit den drei Punkten → **Benutzerdefinierte Repositories**
 2. Adresse dieses Repositorys eintragen, Typ **Integration**
 3. **Network Docs** herunterladen und Home Assistant neu starten
