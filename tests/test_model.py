@@ -74,6 +74,15 @@ class ModelTest(unittest.TestCase):
         with self.assertRaises(model.InvalidData):
             model.load_import({"devices": []})
 
+    def test_link_to_home_assistant(self):
+        self.data = model.upsert(self.data, "devices", {"id": "s", "name": "Switch", "ha_device": "abc", "uplink_port": 8})[0]
+        self.assertEqual(self.data["devices"][1]["uplink_port"], "8")
+        self.bad(ha_device="abc")
+
+    def test_upgrade_keeps_everything(self):
+        new = model.upgrade({"networks": [], "devices": [{"id": "a", "name": "A"}, {"id": "b", "ha_device": "x", "uplink_port": "1"}]})
+        self.assertEqual(new["devices"], [{"id": "a", "name": "A", "ha_device": "", "uplink_port": ""}, {"id": "b", "ha_device": "x", "uplink_port": "1"}])
+
     def test_versions_match(self):
         self.assertEqual(json.loads((FOLDER / "manifest.json").read_text())["version"], const.VERSION)
 

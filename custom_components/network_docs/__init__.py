@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from . import importer, model
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
+from .live import Live
 from .monitor import Monitor
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -37,14 +38,24 @@ class NetworkDocs:
         self.backup: dict[str, Any] | None = None  # {"time": ..., "data": ...}, the state before the last import
         self.listeners: set = hass.data[LISTENERS]
         self.monitor = Monitor(hass, lambda: self.data["devices"], self.notify)
+        self.live = Live(hass, lambda: self.data, self.notify)
 
     async def load(self) -> None:
-        self.data = await self.store.async_load() or model.empty()
+        self.data = model.upgrade(await self.store.async_load() or model.empty())
         self.backup = await self.backup_store.async_load()
+        if self.backup:
+            self.backup["data"] = model.upgrade(self.backup["data"])
 
     @callback
     def snapshot(self) -> dict[str, Any]:
-        return {**self.data, "status": self.monitor.status, "backup": self.backup and self.backup["time"]}
+        status = self.monitor.status
+        return {
+            **self.data,
+            "status": status,
+            "backup": self.backup and self.backup["time"],
+            "switches": self.live.available,
+            "live": self.live.snapshot(status),
+        }
 
     @callback
     def notify(self) -> None:
@@ -53,6 +64,7 @@ class NetworkDocs:
 
     async def replace(self, data: dict[str, list]) -> None:
         self.data = data
+        self.live.track()
         self.notify()
         await self.store.async_save(data)
         self.monitor.check_now(again=True)
@@ -93,6 +105,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         sidebar_icon="mdi:lan",
         require_admin=True,
     )
+    docs.live.start()
     docs.monitor.start()
     docs.notify()
     return True
@@ -101,6 +114,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     frontend.async_remove_panel(hass, PANEL_URL)
     docs: NetworkDocs = hass.data.pop(DOMAIN)
+    docs.live.stop()
     await docs.monitor.stop()
     return True
 

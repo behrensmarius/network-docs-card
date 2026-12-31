@@ -61,7 +61,7 @@ def clean_network(raw: Any) -> dict[str, Any]:
 def clean_device(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise InvalidData("Ungültiges Gerät")
-    dev: dict[str, Any] = {k: _text(raw, k) for k in ("name", "ip", "mac", "network", "url", "uplink", "port", "address", "note", "entity", "type", "monitor")}
+    dev: dict[str, Any] = {k: _text(raw, k) for k in ("name", "ip", "mac", "network", "url", "uplink", "port", "address", "note", "entity", "type", "monitor", "ha_device", "uplink_port")}
     dev["id"] = _id(raw)
     if not dev["name"]:
         raise InvalidData("Das Gerät braucht einen Namen")
@@ -106,6 +106,7 @@ def check(data: dict[str, list]) -> None:
     net_ids = {n["id"] for n in networks}
     by_id = {d["id"]: d for d in devices}
     ips: dict[str, str] = {}
+    linked: dict[str, str] = {}
     for dev in devices:
         if dev["network"] and dev["network"] not in net_ids:
             raise InvalidData(f"{dev['name']}: Das Netz gibt es nicht")
@@ -115,6 +116,10 @@ def check(data: dict[str, list]) -> None:
             if dev["ip"] in ips:
                 raise InvalidData(f"{dev['ip']} gehört schon zu „{ips[dev['ip']]}“")
             ips[dev["ip"]] = dev["name"]
+        if dev["ha_device"]:
+            if dev["ha_device"] in linked:
+                raise InvalidData(f"Der Switch aus Home Assistant ist schon mit „{linked[dev['ha_device']]}“ verknüpft")
+            linked[dev["ha_device"]] = dev["name"]
         seen = {dev["id"]}
         cur = dev["uplink"]
         while cur:
@@ -122,6 +127,11 @@ def check(data: dict[str, list]) -> None:
                 raise InvalidData(f"{dev['name']}: Die Verbindung würde einen Kreis bilden")
             seen.add(cur)
             cur = by_id[cur]["uplink"] if cur in by_id else ""
+
+
+def upgrade(data: dict[str, list]) -> dict[str, list]:
+    """Add the fields that data saved by an older version does not have yet."""
+    return {**data, "devices": [{"ha_device": "", "uplink_port": "", **dev} for dev in data["devices"]]}
 
 
 def upsert(data: dict[str, list], kind: str, raw: Any) -> tuple[dict[str, list], str]:
