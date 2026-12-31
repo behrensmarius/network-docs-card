@@ -6,7 +6,7 @@ Integration für Home Assistant, mit der du dein Heimnetz grafisch dokumentierst
 - **Geräte:** Liste nach Netz und IP, mit DHCP oder fester Adresse, MAC und Notiz.
 - **Dienste:** Kacheln mit Links zu allen Weboberflächen.
 - **Online-Status:** Home Assistant prüft alle Geräte einmal pro Minute (Ping, sonst die Webadresse). Alternativ zählt der Zustand einer Entität.
-- **Live-Ports:** Verknüpfte Switches zeigen Verbindung, Tempo, VLAN und PoE je Port und melden, was nicht zur Dokumentation passt.
+- **Live-Daten:** Jeder Eintrag lässt sich mit einem Gerät in Home Assistant verknüpfen. Network Docs zeigt dessen Werte und Ports und meldet, was nicht zur Dokumentation passt.
 - **Hilfen:** Freie IP vorschlagen, doppelte IPs verhindern, Netz anhand der IP erkennen.
 - **Sichern und Importieren** als Datei (JSON, Import auch als YAML). Vor jedem Import wird der alte Stand automatisch gesichert.
 
@@ -25,13 +25,28 @@ Der Button öffnet dieses Repository direkt in HACS in deinem Home Assistant. Da
 
 Danach steht **Netzwerk** in der Seitenleiste.
 
-## Switches live anzeigen
+## Geräte mit Home Assistant verknüpfen
 
-Das geht mit den Integrationen für [Goodtop](https://github.com/behrensmarius/ha-goodtop-switch), [TP-Link](https://github.com/behrensmarius/ha-tplink-sg) und [HPE 1820](https://github.com/behrensmarius/ha-hpe-1820).
+Öffne einen Eintrag und wähle bei **Gerät in Home Assistant** das passende Gerät. Das geht mit jedem Gerät aus jeder Integration. Leere Felder wie Name, IP und MAC werden dabei vorgeschlagen, gespeichert wird erst mit **Speichern**. Danach zeigt Network Docs die Werte des Geräts live an.
 
-1. In Network Docs den Switch öffnen und bei **Live-Daten aus Home Assistant** das passende Gerät wählen.
-2. Hängt der Switch an einem anderen Gerät, bei **Eigener Port, der dorthin führt** den Port des Switches eintragen.
-3. Bei den angeschlossenen Geräten unter **Port dort** die Portnummer eintragen, zum Beispiel `5`, oder `9, 10` bei gebündelten Ports.
+Was Home Assistant darüber hinaus weiß, hängt von der Integration ab:
+
+| Integration | Ports | Wo ein Gerät angeschlossen ist |
+| --- | --- | --- |
+| [Goodtop](https://github.com/behrensmarius/ha-goodtop-switch), [TP-Link](https://github.com/behrensmarius/ha-tplink-sg), [HPE 1820](https://github.com/behrensmarius/ha-hpe-1820) | Verbindung, Tempo, VLAN, PoE | – |
+| FRITZ!Box Tools | – | FRITZ!Box oder Repeater, WLAN oder Kabel (nur mit Mesh) |
+| TP-Link Omada (in Home Assistant enthalten) | Gateway: Verbindung. Switch: nur PoE | – |
+| [Omada](https://github.com/zachcheatham/ha-omada) (HACS) | – | Access Point |
+| [Omada Open API](https://github.com/bullitt186/ha-omada-open-api) (HACS) | nur PoE | Access Point oder Switch |
+
+### Anschluss abgleichen
+
+Network Docs erkennt Geräte an der MAC-Adresse, ersatzweise an der IP. Weicht der gemeldete Anschluss ab, steht das im Eintrag, und **Übernehmen** trägt ihn ein. Bei Geräten im WLAN zählt das nicht als Abweichung, weil sie den Access Point wechseln. Eine FRITZ!Box sieht alles hinter einem Switch als direkt angeschlossen, das berücksichtigt Network Docs.
+
+### Ports abgleichen
+
+1. Hängt der Switch an einem anderen Gerät, bei **Eigener Port, der dorthin führt** den Port des Switches eintragen.
+2. Bei den angeschlossenen Geräten unter **Port dort** die Portnummer eintragen, zum Beispiel `5`, oder `9, 10` bei gebündelten Ports.
 
 Danach zeigt die Karte die Ports am Switch. Ein Tipp darauf öffnet die Einzelheiten. Gemeldet wird, wenn
 
@@ -41,7 +56,7 @@ Danach zeigt die Karte die Ports am Switch. Ein Tipp darauf öffnet die Einzelhe
 - der eingetragene Port abgeschaltet ist oder nicht existiert,
 - der eigene Port zum übergeordneten Gerät keine Verbindung hat.
 
-Network Docs ändert dabei nichts, weder am Switch noch an deiner Dokumentation. Welches Gerät wirklich an einem Port steckt, melden die Switches nicht.
+Network Docs ändert von selbst nichts, weder an deinen Geräten noch an deiner Dokumentation.
 
 ## Gut zu wissen
 

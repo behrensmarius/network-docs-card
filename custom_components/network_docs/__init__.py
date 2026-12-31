@@ -38,7 +38,7 @@ class NetworkDocs:
         self.backup: dict[str, Any] | None = None  # {"time": ..., "data": ...}, the state before the last import
         self.listeners: set = hass.data[LISTENERS]
         self.monitor = Monitor(hass, lambda: self.data["devices"], self.notify)
-        self.live = Live(hass, lambda: self.data, self.notify)
+        self.live = Live(hass, lambda: self.data, lambda: self.monitor.status, self.notify)
 
     async def load(self) -> None:
         self.data = model.upgrade(await self.store.async_load() or model.empty())
@@ -49,12 +49,14 @@ class NetworkDocs:
     @callback
     def snapshot(self) -> dict[str, Any]:
         status = self.monitor.status
+        live, attached = self.live.snapshot(status)
         return {
             **self.data,
             "status": status,
             "backup": self.backup and self.backup["time"],
             "switches": self.live.available,
-            "live": self.live.snapshot(status),
+            "live": live,
+            "attached": attached,
         }
 
     @callback

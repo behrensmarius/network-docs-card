@@ -118,7 +118,7 @@ def check(data: dict[str, list]) -> None:
             ips[dev["ip"]] = dev["name"]
         if dev["ha_device"]:
             if dev["ha_device"] in linked:
-                raise InvalidData(f"Der Switch aus Home Assistant ist schon mit „{linked[dev['ha_device']]}“ verknüpft")
+                raise InvalidData(f"Das Gerät aus Home Assistant ist schon mit „{linked[dev['ha_device']]}“ verknüpft")
             linked[dev["ha_device"]] = dev["name"]
         seen = {dev["id"]}
         cur = dev["uplink"]
