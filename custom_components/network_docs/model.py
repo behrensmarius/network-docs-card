@@ -81,10 +81,12 @@ def clean_device(raw: Any) -> dict[str, Any]:
         try:
             parts = urlsplit(dev["url"])
             valid = parts.scheme in ("http", "https") and parts.hostname and (parts.port or 1)
+            if valid:
+                parts.hostname.encode("idna")  # What the online check needs. Fails on "nas..local".
         except ValueError:
             valid = False
         if not valid:
-            raise InvalidData("Die Webadresse muss mit http:// oder https:// beginnen")
+            raise InvalidData("Das ist keine gültige Webadresse (Beispiel: http://192.168.1.10)")
     if dev["type"] not in TYPES:
         dev["type"] = "other"
     if dev["address"] not in ADDRESS:
@@ -156,5 +158,7 @@ def load_import(raw: Any) -> dict[str, list]:
     if not isinstance(networks, list):
         raise InvalidData("Die Netze in der Datei sind ungültig")
     data = {"networks": [clean_network(n) for n in networks], "devices": [clean_device(d) for d in raw["devices"]]}
+    if not data["networks"] and not data["devices"]:
+        raise InvalidData("Die Datei enthält weder Geräte noch Netze")
     check(data)
     return data

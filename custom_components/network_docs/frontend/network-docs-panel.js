@@ -124,7 +124,9 @@ class NetworkDocsPanel extends HTMLElement {
     this._subscribed = this._hass.connection.subscribeMessage((msg) => this._receive(msg), { type: "network_docs/subscribe" });
     this._subscribed.catch((err) => this._body.replaceChildren(h("div", { class: "empty" }, h("p", {}, `Verbindung fehlgeschlagen: ${err.message ?? err}`))));
   }
-  _receive({ devices, networks, status }) {
+  _receive({ devices, networks, status, backup }) {
+    this._backup = backup;
+    this._restoreBtn.hidden = !backup;
     const key = JSON.stringify([devices, networks]);
     this._status = status;
     if (key === this._key) return this._paintStatus();
@@ -145,7 +147,8 @@ class NetworkDocsPanel extends HTMLElement {
     this._pop = h("div", { class: "pop", hidden: true },
       h("button", { onclick: () => this._checkNow() }, icon("mdi:refresh"), "Status jetzt prüfen"),
       h("button", { onclick: () => this._file.click() }, icon("mdi:file-upload-outline"), "Datei importieren"),
-      h("button", { onclick: () => this._export() }, icon("mdi:file-download-outline"), "Als Datei sichern"));
+      h("button", { onclick: () => this._export() }, icon("mdi:file-download-outline"), "Als Datei sichern"),
+      this._restoreBtn = h("button", { hidden: true, onclick: () => this._restore() }, icon("mdi:backup-restore"), "Stand vor dem Import"));
     this._file = h("input", { type: "file", accept: ".json,.yaml,.yml", hidden: true, onchange: () => this._import() });
     this._segs = VIEWS.map(([id, label, ic]) => h("button", { "data-view": id, onclick: () => { this._view = id; this._render(); } }, icon(ic), label));
     this._netBar = h("div", { class: "nets" });
@@ -347,13 +350,30 @@ class NetworkDocsPanel extends HTMLElement {
       h("div", { class: "db" }, h("div", { class: "err", role: "alert" }), fields),
       h("div", { class: "df" }, item.id && h("button", { type: "button", class: "btn bad", onclick: async () => {
         if (!(await this._ask(remove, "Löschen", true))) return;
-        try { await this._call("delete", { kind, item_id: item.id }); close(); this._toast("Gelöscht"); } catch (err) { this._drawerError(err.message); }
+        const undo = this._undoDelete(kind, item.id);
+        try { await this._call("delete", { kind, item_id: item.id }); close(); this._toast("Gelöscht", "Rückgängig", undo); } catch (err) { this._drawerError(err.message); }
       } }, icon("mdi:delete-outline"), "Löschen"), h("span", { class: "grow" }), save));
     const dlg = h("dialog", { class: "drawer", "aria-label": title, oncancel: (e) => { e.preventDefault(); tryClose(); } }, form);
     this._layer.append(dlg);
     const before = JSON.stringify(values());
     dlg.showModal();
     if (!item.id) form.elements.name.focus();
+  }
+  /** Remembers an item and what refers to it. The returned function puts both back. */
+  _undoDelete(kind, id) {
+    const old = (kind === "devices" ? this._byId : this._netById).get(id);
+    const refs = this._data.devices.filter((d) => (kind === "devices" ? d.uplink : d.network) === id);
+    return async () => {
+      try {
+        await this._call("save", { kind, item: old });
+        for (const ref of refs) {
+          const now = this._byId.get(ref.id);
+          // Leave devices alone that were changed or deleted in the meantime.
+          if (!now || (kind === "devices" ? now.uplink !== old.uplink : now.network !== "")) continue;
+          await this._call("save", { kind: "devices", item: kind === "devices" ? { ...now, uplink: id, port: ref.port } : { ...now, network: id } });
+        }
+      } catch (err) { this._toast(err.message ?? "Rückgängig fehlgeschlagen"); }
+    };
   }
   _ask(text, label, bad) {
     return new Promise((resolve) => {
@@ -377,8 +397,13 @@ class NetworkDocsPanel extends HTMLElement {
     if (!file) return;
     const text = await file.text();
     this._file.value = "";
-    if (this._data.devices.length && !(await this._ask(`Alle ${this._data.devices.length} vorhandenen Geräte durch den Inhalt von „${file.name}“ ersetzen?`, "Ersetzen", true))) return;
-    try { const r = await this._call("import", { text }); this._toast(`${r.devices} Geräte und ${r.networks} Netze importiert`); } catch (err) { this._toast(err.message ?? "Import fehlgeschlagen"); }
+    if (this._data.devices.length && !(await this._ask(`Alle ${this._data.devices.length} vorhandenen Geräte durch den Inhalt von „${file.name}“ ersetzen? Der jetzige Stand wird vorher gesichert.`, "Ersetzen", true))) return;
+    try { const r = await this._call("import", { text }); this._toast(`${r.devices} Geräte und ${r.networks} Netze importiert`, r.undo && "Rückgängig", () => this._restore(true)); } catch (err) { this._toast(err.message ?? "Import fehlgeschlagen"); }
+  }
+  async _restore(sure) {
+    const time = new Date(this._backup).toLocaleString("de", { dateStyle: "medium", timeStyle: "short" });
+    if (!sure && !(await this._ask(`Stand vor dem Import wiederherstellen (gesichert am ${time})? Der jetzige Stand wird dafür zur neuen Sicherung.`, "Wiederherstellen"))) return;
+    try { await this._call("restore"); this._toast("Wiederhergestellt"); } catch (err) { this._toast(err.message ?? "Wiederherstellen fehlgeschlagen"); }
   }
   _export() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(this._data, null, 2)], { type: "application/json" }));

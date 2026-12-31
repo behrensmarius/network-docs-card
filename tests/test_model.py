@@ -1,12 +1,21 @@
 """Run with: python -m unittest discover tests"""
 
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 
-spec = importlib.util.spec_from_file_location("model", Path(__file__).parents[1] / "custom_components/network_docs/model.py")
-model = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(model)
+FOLDER = Path(__file__).parents[1] / "custom_components/network_docs"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, FOLDER / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+model, importer, const = load("model"), load("importer"), load("const")
 
 
 class ModelTest(unittest.TestCase):
@@ -31,6 +40,7 @@ class ModelTest(unittest.TestCase):
         self.bad(ip="192.168.1.1")
         self.bad(ip="-c 5")
         self.bad(mac="zz")
+        self.bad(url="http://nas..local")
         self.bad(url="javascript://alert(1)")
         self.bad(url="http://a:99999")
         self.bad(network="nope")
@@ -47,6 +57,25 @@ class ModelTest(unittest.TestCase):
         self.assertEqual((nas["uplink"], nas["port"]), ("r", ""))
         data = model.remove(data, "networks", "lan")
         self.assertEqual(data["devices"][0]["network"], "")
+
+    def test_import_keeps_text(self):
+        raw = importer.parse("devices:\n  - {id: 1, name: on, mac: 11:22:33:44:55:16, port: 010, note: 2024-13-45, ip: }\n  - {name: b, uplink: 1}")
+        dev, other = model.load_import(raw)["devices"]
+        self.assertEqual((dev["name"], dev["mac"], dev["port"], dev["note"], dev["ip"]), ("on", "11:22:33:44:55:16", "010", "2024-13-45", ""))
+        self.assertEqual(other["uplink"], dev["id"])
+
+    def test_import_reads_own_export(self):
+        self.assertEqual(model.load_import(importer.parse(json.dumps(self.data, indent=2))), self.data)
+
+    def test_import_rejects(self):
+        for text in ("{", "a: b: c", "!!int x"):
+            with self.assertRaises(ValueError):
+                importer.parse(text)
+        with self.assertRaises(model.InvalidData):
+            model.load_import({"devices": []})
+
+    def test_versions_match(self):
+        self.assertEqual(json.loads((FOLDER / "manifest.json").read_text())["version"], const.VERSION)
 
 
 if __name__ == "__main__":

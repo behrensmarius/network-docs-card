@@ -7,7 +7,7 @@ Integration für Home Assistant, mit der du dein Heimnetz grafisch dokumentierst
 - **Dienste:** Kacheln mit Links zu allen Weboberflächen.
 - **Online-Status:** Home Assistant prüft alle Geräte einmal pro Minute (Ping, sonst die Webadresse). Alternativ zählt der Zustand einer Entität.
 - **Hilfen:** Freie IP vorschlagen, doppelte IPs verhindern, Netz anhand der IP erkennen.
-- **Sichern und Importieren** als Datei (JSON, Import auch als YAML).
+- **Sichern und Importieren** als Datei (JSON, Import auch als YAML). Vor jedem Import wird der alte Stand automatisch gesichert.
 
 Die Seite sehen nur Administratoren. Deine Daten bleiben in Home Assistant und sind in dessen Backups enthalten.
 
@@ -23,5 +23,6 @@ Danach steht **Netzwerk** in der Seitenleiste.
 ## Gut zu wissen
 
 - Wer die Integration löscht, löscht auch die Dokumentation. Vorher über das Menü **Als Datei sichern**.
+- Aufgehoben wird nur der Stand vor dem letzten Import. Zurück geht es über das Menü **Stand vor dem Import**.
 - „Freie IP“ kennt nur eingetragene Geräte, nicht den DHCP-Bereich deines Routers.
 - Trage keine Passwörter in Notizen ein.

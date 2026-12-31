@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
-import yaml
 
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
@@ -15,14 +14,17 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
-from . import model
+from . import importer, model
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
 from .monitor import Monitor
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 KINDS = vol.In(["devices", "networks"])
 MAX_IMPORT = 1_000_000
+LISTENERS = f"{DOMAIN}_listeners"  # Outlives a reload, so that open panels stay up to date.
+BACKUP = f"{DOMAIN}.backup"
 
 
 class NetworkDocs:
@@ -30,16 +32,19 @@ class NetworkDocs:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.store: Store[dict[str, list]] = Store(hass, 1, DOMAIN, private=True, atomic_writes=True)
+        self.backup_store: Store[dict[str, Any]] = Store(hass, 1, BACKUP, private=True, atomic_writes=True)
         self.data = model.empty()
-        self.listeners: set = set()
+        self.backup: dict[str, Any] | None = None  # {"time": ..., "data": ...}, the state before the last import
+        self.listeners: set = hass.data[LISTENERS]
         self.monitor = Monitor(hass, lambda: self.data["devices"], self.notify)
 
     async def load(self) -> None:
         self.data = await self.store.async_load() or model.empty()
+        self.backup = await self.backup_store.async_load()
 
     @callback
     def snapshot(self) -> dict[str, Any]:
-        return {**self.data, "status": self.monitor.status}
+        return {**self.data, "status": self.monitor.status, "backup": self.backup and self.backup["time"]}
 
     @callback
     def notify(self) -> None:
@@ -52,13 +57,25 @@ class NetworkDocs:
         await self.store.async_save(data)
         self.monitor.check_now(again=True)
 
+    async def replace_all(self, data: dict[str, list]) -> bool:
+        """Replace everything, but keep the current state as backup. False if there was nothing to keep."""
+        if keep := bool(self.data["devices"] or self.data["networks"]):
+            # Set together with the data and before any await, so that no edit can slip in between.
+            self.backup = {"time": dt_util.utcnow().isoformat(), "data": self.data}
+            self.data = data
+            await self.backup_store.async_save(self.backup)
+            data = self.data
+        await self.replace(data)
+        return keep
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register what may only be registered once per start."""
+    hass.data[LISTENERS] = set()
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
     )
-    for command in (ws_subscribe, ws_save, ws_delete, ws_import, ws_check):
+    for command in (ws_subscribe, ws_save, ws_delete, ws_import, ws_restore, ws_check):
         websocket_api.async_register_command(hass, command)
     return True
 
@@ -77,6 +94,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         require_admin=True,
     )
     docs.monitor.start()
+    docs.notify()
     return True
 
 
@@ -88,7 +106,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    await Store(hass, 1, DOMAIN, private=True).async_remove()
+    for key in (DOMAIN, BACKUP):
+        await Store(hass, 1, key, private=True).async_remove()
 
 
 @callback
@@ -107,10 +126,12 @@ def ws_subscribe(hass, connection, msg) -> None:
 
     @callback
     def send() -> None:
-        connection.send_message(websocket_api.event_message(msg["id"], docs.snapshot()))
+        if current := hass.data.get(DOMAIN):
+            connection.send_message(websocket_api.event_message(msg["id"], current.snapshot()))
 
-    docs.listeners.add(send)
-    connection.subscriptions[msg["id"]] = lambda: docs.listeners.discard(send)
+    listeners = docs.listeners
+    listeners.add(send)
+    connection.subscriptions[msg["id"]] = lambda: listeners.discard(send)
     connection.send_result(msg["id"])
     send()
 
@@ -159,14 +180,28 @@ async def ws_import(hass, connection, msg) -> None:
     try:
         if len(msg["text"]) > MAX_IMPORT:
             raise model.InvalidData("Die Datei ist zu groß")
-        raw = await hass.async_add_executor_job(yaml.safe_load, msg["text"])
+        raw = await hass.async_add_executor_job(importer.parse, msg["text"])
         data = model.load_import(raw)
-    except (model.InvalidData, yaml.YAMLError, RecursionError) as err:
+    except ValueError as err:
         text = str(err) if isinstance(err, model.InvalidData) else "Die Datei ist weder gültiges JSON noch YAML"
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, text)
         return
-    await docs.replace(data)
-    connection.send_result(msg["id"], {"devices": len(data["devices"]), "networks": len(data["networks"])})
+    undo = await docs.replace_all(data)
+    connection.send_result(msg["id"], {"devices": len(data["devices"]), "networks": len(data["networks"]), "undo": undo})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "network_docs/restore"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_restore(hass, connection, msg) -> None:
+    """Go back to the state before the last import. The current state becomes the backup."""
+    if not (docs := _docs(hass, connection, msg)):
+        return
+    if docs.backup is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Es gibt keine Sicherung")
+        return
+    await docs.replace_all(docs.backup["data"])
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "network_docs/check"})
