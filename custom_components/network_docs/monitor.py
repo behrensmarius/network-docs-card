@@ -43,7 +43,7 @@ async def _connect(host: str, port: int) -> bool:
     try:
         async with asyncio.timeout(TIMEOUT):
             _, writer = await asyncio.open_connection(host, port)
-    except (OSError, TimeoutError):
+    except (OSError, TimeoutError, ValueError):  # ValueError: host name that cannot be looked up
         return False
     writer.close()
     with suppress(OSError):
@@ -84,8 +84,7 @@ class Monitor:
             self._unsub = None
         if self._task:
             self._task.cancel()
-            with suppress(asyncio.CancelledError):
-                await self._task
+            await asyncio.gather(self._task, return_exceptions=True)
 
     @callback
     def check_now(self, _now=None, *, again: bool = False) -> None:
@@ -108,7 +107,11 @@ class Monitor:
 
         async def one(dev: dict[str, Any]) -> tuple[str, bool]:
             async with limit:
-                return dev["id"], await is_online(dev)
+                try:
+                    return dev["id"], await is_online(dev)
+                except Exception:  # One device must never stop the check of all others.
+                    _LOGGER.exception("Could not check %s", dev["name"])
+                    return dev["id"], False
 
         now = dt_util.utcnow().isoformat()
         new: dict[str, dict[str, Any]] = {}
