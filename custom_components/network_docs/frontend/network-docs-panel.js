@@ -40,6 +40,9 @@ const range = (subnet) => {
 const byAddress = (a, b) => (ipToInt(a.ip) ?? Infinity) - (ipToInt(b.ip) ?? Infinity) || a.name.localeCompare(b.name, "de");
 const byPort = (a, b) => (a.port === "") - (b.port === "") || String(a.port).localeCompare(String(b.port), "de", { numeric: true }) || byAddress(a, b);
 
+const decimal = (value) => value.toLocaleString("de", { maximumFractionDigits: 1 });
+const speed = (mbit, long) => (!mbit ? "" : mbit >= 1000 ? `${decimal(mbit / 1000)}${long ? " Gbit/s" : "G"}` : `${decimal(mbit)}${long ? " Mbit/s" : "M"}`);
+
 const CSS = `
 :host{--accent:var(--primary-color,#03a9f4);--line:var(--divider-color,#ddd);--muted:var(--secondary-text-color,#727272);--card:var(--card-background-color,#fff);--ok:var(--success-color,#43a047);--bad:var(--error-color,#db4437);
 display:block;min-height:100%;background:var(--primary-background-color,#fafafa);color:var(--primary-text-color,#212121);font-family:var(--ha-font-family-body,Roboto,system-ui,sans-serif);font-size:14px;line-height:1.4}
@@ -66,8 +69,14 @@ main{padding:20px;container-type:inline-size}
 .top{display:flex;gap:12px;align-items:center;width:100%;padding:12px;text-align:left;border-radius:15px} .top:hover,.chip:hover,.row:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
 .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;color:var(--c,var(--muted));background:color-mix(in srgb,var(--c,var(--muted)) 15%,transparent)} .ic.s{width:28px;height:28px;border-radius:8px} .ic.s ha-icon{--mdc-icon-size:16px}
 .tx{flex:1;min-width:0} .tx b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tx small{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
-.chips{display:grid;gap:2px;padding:4px 6px 8px;border-top:1px solid var(--line)} .chip{display:flex;gap:9px;align-items:center;width:100%;padding:5px 8px 5px 6px;border-radius:10px;text-align:left}
+.chips{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:4px 6px 8px;border-top:1px solid var(--line)} .chip{display:flex;gap:9px;align-items:center;width:100%;padding:5px 8px 5px 6px;border-radius:10px;text-align:left}
 .port{font-size:11px;font-weight:500;padding:1px 7px;border-radius:8px;background:color-mix(in srgb,var(--primary-text-color,#000) 9%,transparent);white-space:nowrap;flex:none}
+.strip{display:block;width:100%;padding:8px 12px;border-top:1px solid var(--line);text-align:left} .strip:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)} .node .strip:last-child{border-radius:0 0 15px 15px}
+.ports{display:flex;flex-wrap:wrap;gap:4px} .strip small{display:flex;gap:5px;align-items:center;font-size:12px;color:var(--muted)} .ports+small{margin-top:6px} .strip small.bad,.fd.diff ha-icon,.sum .bad{color:var(--bad)} .strip small ha-icon{--mdc-icon-size:15px}
+.p{width:24px;height:22px;border-radius:5px;display:grid;place-items:center;flex:none;font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;border:1px solid color-mix(in srgb,var(--muted) 50%,transparent);color:var(--muted)} .p.up{background:color-mix(in srgb,var(--ok) 28%,var(--card));border-color:var(--ok);color:var(--primary-text-color,#212121)} .p.no{border-style:dashed;text-decoration:line-through} .p.diff{outline:2px solid var(--bad);outline-offset:1px}
+.sum button{display:flex;gap:5px;align-items:center;padding:4px 0} .sum button ha-icon{--mdc-icon-size:18px}
+.live{flex:1;overflow-y:auto;padding:16px 20px} .live section:first-child{margin-top:0} .live p{margin:0 0 12px;color:var(--muted)} .fd{display:flex;gap:10px;padding:8px 0;color:var(--primary-text-color,#212121)} .fd ha-icon{color:var(--muted)} .fds{margin-bottom:12px}
+.pr{display:flex;gap:12px;align-items:center;padding:8px 4px 8px 12px;min-height:52px} .pr+.pr{border-top:1px solid var(--line)} .pr .tx small{white-space:normal} .pr .who{display:block;max-width:100%;padding:0;font-weight:500;text-align:left;overflow-wrap:anywhere} button.who:hover{text-decoration:underline} .pr .none{font-weight:400;color:var(--muted)}
 .kids{display:flex;gap:16px;padding-top:36px;position:relative} .branch>.kids::before{content:"";position:absolute;top:0;left:50%;height:16px;border-left:1px solid var(--line)}
 .kids>.branch::before{content:"";position:absolute;top:-20px;height:20px;left:50%;border-left:1px solid var(--line)} .kids>.branch::after{content:"";position:absolute;top:-20px;left:-8px;right:-8px;border-top:1px solid var(--line)}
 .kids>.branch:first-child::after{left:50%} .kids>.branch:last-child::after{right:50%} .kids>.branch:only-child::after{display:none}
@@ -124,7 +133,9 @@ class NetworkDocsPanel extends HTMLElement {
     this._subscribed = this._hass.connection.subscribeMessage((msg) => this._receive(msg), { type: "network_docs/subscribe" });
     this._subscribed.catch((err) => this._body.replaceChildren(h("div", { class: "empty" }, h("p", {}, `Verbindung fehlgeschlagen: ${err.message ?? err}`))));
   }
-  _receive({ devices, networks, status, backup }) {
+  _receive({ devices, networks, status, backup, switches, live }) {
+    this._switches = switches;
+    this._live = live;
     this._backup = backup;
     this._restoreBtn.hidden = !backup;
     const key = JSON.stringify([devices, networks]);
@@ -203,6 +214,76 @@ class NetworkDocsPanel extends HTMLElement {
     const states = this._data.devices.map((d) => this._state(d)[0]);
     const count = (s) => states.filter((x) => x === s).length;
     this._sum.replaceChildren(...[["on", "online"], ["off", "offline"], ["", "ohne Status"]].filter(([s]) => count(s)).map(([s, t]) => h("span", {}, h("i", { class: `dot ${s}` }), `${count(s)} ${t}`)));
+    const odd = this._data.devices.filter((d) => this._diffs(d.id).length), total = odd.reduce((n, d) => n + this._diffs(d.id).length, 0);
+    if (total) this._sum.append(h("button", { class: "bad", onclick: () => this._showPorts(odd.map((d) => d.id)) }, icon("mdi:alert-outline"), total === 1 ? "1 Abweichung" : `${total} Abweichungen`));
+    this._paintLive();
+  }
+
+  /* ---- live ports of linked switches ---- */
+  _diffs(id) { return (this._live[id]?.findings ?? []).filter((f) => f.kind === "diff"); }
+  _portsOf(d) { return (this._live[d.uplink]?.ports ?? []).filter((p) => p.devices.includes(d.id)); }
+  _portText(d) { return [`Port ${d.port}`, ...new Set(this._portsOf(d).filter((p) => p.link).map((p) => speed(p.speed)).filter(Boolean))].join(" · "); }
+  _portBadge(d, cls) { return h("span", { class: cls, "data-port": d.id }, this._portText(d)); }
+  _square(p, findings) {
+    const bad = findings.some((f) => f.kind === "diff" && f.port === p.port);
+    return h("span", { class: `p${p.link ? " up" : ""}${p.enabled === false ? " no" : ""}${bad ? " diff" : ""}`, title: `Port ${p.port}: ${this._linkText(p)}` }, String(p.port));
+  }
+  _linkText(p) { return p.enabled === false ? "Abgeschaltet" : p.link == null ? "Unbekannt" : p.link ? speed(p.speed, true) || "Verbunden" : "Keine Verbindung"; }
+  _liveProblem(id) {
+    const live = this._live[id];
+    if (!live || live.state === "missing") return "Den verknüpften Switch gibt es in Home Assistant nicht mehr";
+    return live.state === "unavailable" ? "Home Assistant bekommt gerade keine Daten vom Switch" : "";
+  }
+  _paintStrip(el) {
+    const id = el.dataset.strip, { ports = [], findings = [] } = this._live[id] ?? {}, problem = this._liveProblem(id), n = this._diffs(id).length;
+    const up = ports.filter((p) => p.link).length;
+    el.setAttribute("aria-label", `Ports von ${this._byId.get(id)?.name}: ${problem || `${up} von ${ports.length} verbunden, ${n} Abweichungen`}`);
+    el.replaceChildren(...[ports.length > 0 && h("div", { class: "ports" }, ports.map((p) => this._square(p, findings))),
+      problem ? h("small", {}, icon("mdi:lan-disconnect"), problem) : n > 0 && h("small", { class: "bad" }, icon("mdi:alert-outline"), n === 1 ? "1 Abweichung" : `${n} Abweichungen`)].filter(Boolean));
+  }
+  _strip(d) { const el = h("button", { class: "strip", "data-strip": d.id, onclick: () => this._showPorts([d.id]) }); this._paintStrip(el); return el; }
+  _paintLive() {
+    this.shadowRoot.querySelectorAll("[data-strip]").forEach((el) => this._paintStrip(el));
+    this.shadowRoot.querySelectorAll("[data-port]").forEach((el) => { const d = this._byId.get(el.dataset.port); if (d) el.textContent = this._portText(d); });
+    this._ports?.paint();
+  }
+  _portRow(id, p, findings) {
+    const own = this._byId.get(id), add = !p.devices.length && !p.uplink;
+    const net = p.untagged && this._data.networks.find((n) => n.vlan === p.untagged);
+    const power = p.poe_power > 0 && `${decimal(p.poe_power)} W`;
+    const details = [this._linkText(p), p.link && p.full_duplex === false && "Halbduplex", p.untagged && `VLAN ${p.untagged}${net ? ` ${net.name}` : ""}`, p.tagged.length > 0 && `getaggt ${p.tagged.join(", ")}`,
+      p.poe === false ? "PoE aus" : p.poe && (power ? `PoE ${power}` : "PoE an")].filter(Boolean).join(" · ");
+    const who = [p.uplink && this._byId.get(own.uplink), ...p.devices.map((x) => this._byId.get(x))].filter(Boolean);
+    return h("div", { class: "pr" }, this._square(p, findings), h("span", { class: "tx" }, who.map((d) => h("button", { class: "who", onclick: () => this._editDevice(d) }, d.id === own.uplink ? `${d.name} (Uplink)` : d.name)),
+      !who.length && h("span", { class: "who none" }, p.link ? "Kein Gerät eingetragen" : "Frei"), h("small", {}, details)),
+      add && h("button", { class: "icon", "aria-label": `Gerät an Port ${p.port} eintragen`, title: "Gerät eintragen", onclick: () => this._editDevice({ uplink: id, port: String(p.port), ...(net && { network: net.id }) }) }, icon("mdi:plus")));
+  }
+  /** Shows ports and findings of the given switches and keeps them up to date. */
+  _showPorts(ids) {
+    this._ports?.close();
+    const body = h("div", { class: "live" });
+    const close = () => { dlg.close(); dlg.remove(); this._ports = null; };
+    const dlg = h("dialog", { class: "drawer", "aria-label": "Ports", oncancel: (e) => { e.preventDefault(); close(); } }, h("form", { onsubmit: (e) => e.preventDefault() },
+      h("div", { class: "dh" }, h("h1", { class: "grow" }, ids.length === 1 ? this._byId.get(ids[0]).name : "Abweichungen"), h("button", { type: "button", class: "icon", "aria-label": "Schließen", onclick: close }, icon("mdi:close"))), body));
+    let last;
+    const paint = () => {
+      const shown = ids.filter((id) => this._byId.get(id)?.ha_device);
+      if (!shown.length) return close();
+      const key = JSON.stringify([this._key, shown.map((id) => this._live[id])]);
+      if (key === last) return;
+      last = key;
+      body.replaceChildren(...shown.map((id) => {
+        const { ports = [], findings = [] } = this._live[id] ?? {}, problem = this._liveProblem(id);
+        return h("section", {}, ids.length > 1 && h("h2", {}, this._byId.get(id).name), problem && h("p", {}, problem),
+          findings.length > 0 && h("div", { class: "fds" }, findings.map((f) => h("div", { class: `fd ${f.kind}` }, icon(f.kind === "diff" ? "mdi:alert-outline" : "mdi:information-outline"), h("span", {}, f.port != null && h("b", {}, `Port ${f.port}: `), f.text)))),
+          ports.length > 0 && h("div", { class: "box" }, ports.map((p) => this._portRow(id, p, findings))));
+      }));
+      body.querySelectorAll("button").forEach((b) => { b.type = "button"; });
+    };
+    this._ports = { paint, close };
+    paint();
+    this._layer.append(dlg);
+    dlg.showModal();
   }
 
   /* ---- views ---- */
@@ -248,18 +329,19 @@ class NetworkDocsPanel extends HTMLElement {
 
   _chip(d) {
     return this._drag(d, h("div", { class: `chip${this._filtering && !this._match(d) ? " dim" : ""}`, ...this._pressable(d) }, this._icon(d, true),
-      h("span", { class: "tx" }, h("b", {}, d.name), h("small", {}, this._address(d) || "Keine IP")), d.port !== "" && h("span", { class: "port" }, `Port ${d.port}`), this._dot(d)));
+      h("span", { class: "tx" }, h("b", {}, d.name), h("small", {}, this._address(d) || "Keine IP")), d.port !== "" && this._portBadge(d, "port"), this._dot(d)));
   }
   _mapView() {
     const kids = new Map();
     for (const d of this._data.devices) if (d.uplink) kids.set(d.uplink, [...(kids.get(d.uplink) ?? []), d]);
+    const isNode = (d) => kids.has(d.id) || d.ha_device; // Linked switches need room for their ports.
     const branch = (d) => {
-      const all = (kids.get(d.id) ?? []).sort(byPort), nodes = all.filter((k) => kids.has(k.id)), leaves = all.filter((k) => !kids.has(k.id));
+      const all = (kids.get(d.id) ?? []).sort(byPort), nodes = all.filter(isNode), leaves = all.filter((k) => !isNode(k));
       const top = this._drag(d, h("div", { class: `top${this._filtering && !this._match(d) ? " dim" : ""}`, ...this._pressable(d) }, this._icon(d), h("span", { class: "tx" }, h("b", {}, d.name), h("small", {}, this._address(d) || TYPES[d.type]?.[0])), this._dot(d)));
-      return h("div", { class: "branch" }, h("div", { class: "node" }, d.uplink && d.port !== "" && h("span", { class: "edge" }, `Port ${d.port}`), top, leaves.length > 0 && h("div", { class: "chips" }, leaves.map((k) => this._chip(k)))),
+      return h("div", { class: "branch" }, h("div", { class: "node" }, d.uplink && d.port !== "" && this._portBadge(d, "edge"), top, d.ha_device && this._strip(d), leaves.length > 0 && h("div", { class: "chips" }, leaves.map((k) => this._chip(k)))),
         nodes.length > 0 && h("div", { class: "kids" }, nodes.map(branch)));
     };
-    const roots = this._data.devices.filter((d) => !d.uplink && kids.has(d.id)), loose = this._data.devices.filter((d) => !d.uplink && !kids.has(d.id)).sort(byAddress);
+    const roots = this._data.devices.filter((d) => !d.uplink && isNode(d)), loose = this._data.devices.filter((d) => !d.uplink && !isNode(d)).sort(byAddress);
     const box = h("div", { class: "box loose" }, loose.map((d) => this._chip(d)), !loose.length && h("span", { class: "empty", style: "padding:10px" }, "Alles verbunden"));
     const ok = () => this._dragId && this._byId.get(this._dragId)?.uplink;
     box.addEventListener("dragover", (e) => { if (ok()) { e.preventDefault(); this._clearDrop(); box.classList.add("drop"); } });
@@ -307,14 +389,24 @@ class NetworkDocsPanel extends HTMLElement {
     const monitor = this._select("monitor", d.monitor ?? "auto", [["auto", "Automatisch prüfen (Ping)"], ["entity", "Aus einer Home-Assistant-Entität"], ["off", "Nicht überwachen"]]);
     const toggle = () => { entity.hidden = monitor.value !== "entity"; };
     monitor.addEventListener("change", toggle); toggle();
+    const same = (s) => (d.mac && s.mac === d.mac) || (d.ip && s.host === d.ip);
+    const switches = this._switches.map((s) => [s.id, [s.name, s.model !== s.name && s.model, same(s) && "gleiche Adresse"].filter(Boolean).join(" · ")]);
+    if (d.ha_device && !switches.some(([id]) => id === d.ha_device)) switches.push([d.ha_device, "Nicht mehr in Home Assistant"]);
+    const link = this._select("ha_device", d.ha_device, [["", switches.length ? "Nicht verknüpft" : "Kein passender Switch gefunden"], ...switches]);
+    const linkField = this._field("Live-Daten aus Home Assistant", link), type = this._select("type", d.type ?? "other", Object.entries(TYPES).map(([k, [t]]) => [k, t]));
+    const uplink = this._select("uplink", d.uplink, [["", "Keine Verbindung"], ...targets.map((x) => [x.id, x.name])]);
+    const ownPort = this._field("Eigener Port, der dorthin führt", input("uplink_port", { placeholder: "z. B. 8" }));
+    const toggleLink = () => { linkField.hidden = type.value !== "switch" && !link.value; ownPort.hidden = !link.value || !uplink.value; };
+    for (const el of [link, type, uplink]) el.addEventListener("change", toggleLink);
+    toggleLink();
     const entities = Object.keys(this._hass.states).filter((e) => /^(binary_sensor|device_tracker|person|switch|light)\./.test(e)).sort();
-    this._drawer({ kind: "devices", item: d, title: isNew ? "Neues Gerät" : d.name, lead: isNew ? null : [this._dot(d), this._openLink(d, "btn line")], fields: [
+    this._drawer({ kind: "devices", item: d, title: isNew ? "Neues Gerät" : d.name, lead: isNew ? null : [this._dot(d), d.ha_device && !this._ports && h("button", { type: "button", class: "icon", "aria-label": "Ports anzeigen", title: "Ports anzeigen", onclick: () => this._showPorts([d.id]) }, icon("mdi:ethernet")), this._openLink(d, "btn line")], fields: [
       this._field("Name", input("name", { required: true, placeholder: "z. B. Drucker" })),
-      this._field("Art", this._select("type", d.type ?? "other", Object.entries(TYPES).map(([k, [t]]) => [k, t])), true), this._field("Netz", net, true),
+      this._field("Art", type, true), this._field("Netz", net, true), linkField,
       h("div", { class: "f", style: "grid-column:1/-1" }, h("span", {}, "IP-Adresse"), h("div", { class: "with" }, ip, free)),
       this._field("IP-Vergabe", this._select("address", d.address, [["", "Nicht angegeben"], ["dhcp", "DHCP"], ["static", "Fest"]])),
       this._field("Webadresse", input("url", { placeholder: "http://192.168.1.10", inputmode: "url" })),
-      this._field("Angeschlossen an", this._select("uplink", d.uplink, [["", "Keine Verbindung"], ...targets.map((x) => [x.id, x.name])]), true), this._field("Port", input("port", { placeholder: "z. B. 5" }), true),
+      this._field("Angeschlossen an", uplink, true), this._field("Port dort", input("port", { placeholder: "z. B. 5" }), true), ownPort,
       this._field("MAC-Adresse", input("mac", { placeholder: "aa:bb:cc:dd:ee:ff" })), this._field("Online-Status", monitor), entity,
       this._field("Notiz", h("textarea", { name: "note", value: d.note ?? "" })),
       h("datalist", { id: "entities" }, entities.map((v) => h("option", { value: v }))),
@@ -330,7 +422,7 @@ class NetworkDocsPanel extends HTMLElement {
     ], remove: `Netz „${n.name}“ löschen? Die Geräte bleiben erhalten und stehen dann ohne Netz da.` });
   }
 
-  _drawerError(text) { const el = this._layer.querySelector(".err"); if (el) { el.textContent = text; if (text) el.scrollIntoView({ block: "nearest" }); } }
+  _drawerError(text) { const el = [...this._layer.querySelectorAll(".err")].at(-1); if (el) { el.textContent = text; if (text) el.scrollIntoView({ block: "nearest" }); } }
   _drawer({ kind, item, title, lead, fields, remove }) {
     const values = () => Object.fromEntries(new FormData(form));
     const close = () => { dlg.close(); dlg.remove(); };
